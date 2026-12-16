@@ -220,39 +220,66 @@ get_accept_type(json) -> "application/json, ";
 get_accept_type({asis, _Out, In}) -> In ++ ", ";
 get_accept_type(_) -> "".
 
-get_content_type(video) -> "video/mp4";
-get_content_type({multipart, _}) ->
-    "multipart/form-data; boundary=xxxxxxxxXXXXXXXX";
-get_content_type({multipart, _, _}) ->
-    "multipart/form-data; boundary=xxxxxxxxXXXXXXXX";
-get_content_type(html) -> "text/html";
-get_content_type(qs) ->
-    "application/x-www-form-urlencoded";
-get_content_type(json) -> "application/json";
-get_content_type({asis, Out, _In}) -> Out;
-get_content_type(_) -> "text/plain".
+-define(BOUNDARY, "----xxxxxxxxXXXXXXXX").
+
+get_content_type( video ) -> "video/mp4" ; get_content_type( multipart ) -> "multipart/form-data; boundary=" ?BOUNDARY ; get_content_type( { multipart , _ } ) -> "multipart/form-data; boundary=" ?BOUNDARY ; get_content_type( { multipart , _ , _ } ) -> "multipart/form-data; boundary=" ?BOUNDARY ; get_content_type( html ) -> "text/html" ; get_content_type( qs ) -> "application/x-www-form-urlencoded" ; get_content_type( json ) -> "application/json" ; get_content_type( { asis , Out , _In } ) -> Out ; get_content_type( _ ) -> "text/plain" .
+
 
 encode_body(qs, Body) -> cow_qs:qs(maps:to_list(Body));
 encode_body(html, Body) -> Body;
-encode_body({multipart, FileName}, Body) ->
-    {ok, FileType, Mime} =
-        get_mime_from_extension(filename:extension(FileName)),
-    <<<<"--xxxxxxxxXXXXXXXX\r\nContent-Disposition: "
-        "form-data; name=\"">>/binary,
-      FileType/binary, <<"\"; filename=\"">>/binary,
-      FileName/binary, <<"\"\r\nContent-Type: ">>/binary,
-      Mime/binary, <<"\r\n\r\n">>/binary, Body/binary,
-      <<"\r\n--xxxxxxxxXXXXXXXX--">>/binary>>;
-encode_body({multipart, FieldName, FileName}, Body) ->
-    {ok, _FileType, Mime} =
-        get_mime_from_extension(filename:extension(FileName)),
-    <<<<"--xxxxxxxxXXXXXXXX\r\nContent-Disposition: "
-        "form-data; name=\"">>/binary,
-      FieldName/binary, <<"\"; filename=\"">>/binary,
-      FileName/binary, <<"\"\r\nContent-Type: ">>/binary,
-      Mime/binary, <<"\r\n\r\n">>/binary, Body/binary,
-      <<"\r\n--xxxxxxxxXXXXXXXX--">>/binary>>;
-encode_body({video, _FileName}, Body) -> Body;
+encode_body(multipart, List) when is_list(List) ->
+    Marker = <<"--", (?BOUNDARY)>>,
+    BodyList = lists:foldl(fun ({file,
+                                 Field,
+                                 Filename,
+                                 Content},
+                                A) ->
+                                   {ok, FileType, Mime} =
+                                       get_mime_from_extension(filename:extension(Filename)),
+                                   FieldName = case is_binary(Field) of
+                                                   true -> Field;
+                                                   false -> FileType
+                                               end,
+                                   A ++
+                                       [<<"Content-Disposition: form-data; name=\"",
+                                          FieldName/binary, "\"; filename=\"", Filename/binary,
+                                          "\r\nContent-Type: ", Mime/binary, "\r\nContent-Size: ",
+                                          (cast:to_binary(byte_size(Content)))/binary, "\r\n\r\n",
+                                          Content/binary>>];
+                               ({param, FieldName, Value}, A) ->
+                                   A ++
+                                       [<<"Content-Disposition: form-data; name=\"",
+                                          FieldName/binary, "\"", "\r\n\r\n",
+                                          (cast:to_binary(Value))/binary>>];
+                               ({json, FieldName, Filename, JSON}, A) ->
+                                   Content = case is_binary(JSON) of
+                                                 true -> JSON;
+                                                 false -> utils:to_json(JSON)
+                                             end,
+                                   A ++
+                                       [<<"Content-Disposition: form-data; name=\"",
+                                          FieldName/binary, "\"; filename=\"", Filename/binary,
+                                          "\r\nContent-Type: application/json",
+                                          "\r\nContent-Size: ",
+                                          (cast:to_binary(byte_size(Content)))/binary, "\r\n\r\n",
+                                          Content/binary>>];
+                               (Any, A) ->
+                                   ?LOG_WARNING("Skip field ~p", [Any]),
+                                   A
+                           end,
+                           [],
+                           List),
+    Body = utils:concat(BodyList,
+                        <<"\r\n", Marker/binary, "\r\n">>),
+    <<Marker/binary, "\r\n", Body/binary, "\r\n",
+      Marker/binary, "--">>;
+encode_body({multipart, Filename}, Body) ->
+    encode_body(multipart,
+                [{file, undefined, Filename, Body}]);
+encode_body({multipart, FieldName, Filename}, Body) ->
+    encode_body(multipart,
+                [{file, FieldName, Filename, Body}]);
+encode_body({video, _Filename}, Body) -> Body;
 encode_body({asis, _Out, _In}, Body) -> Body;
 encode_body(_, Body) ->
     json_to_binary(utils:to_json(Body)).
