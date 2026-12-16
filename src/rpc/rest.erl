@@ -215,6 +215,9 @@ method(ConnPid, Type, Method, Path, QS, Headers, Body) ->
       gun:Method(ConnPid, FullPath, FullHeaders, FullBody)
   end.
 
+
+-define(BOUNDARY, "----xxxxxxxxXXXXXXXX").
+
 get_content_type(text) -> 
   "text/plain";
 get_content_type(html) -> 
@@ -223,6 +226,8 @@ get_content_type(qs) ->
   "application/x-www-form-urlencoded";
 get_content_type(json) -> 
   "application/json";
+get_content_type(multipart) -> 
+  "multipart/form-data; boundary=" ++ ?BOUNDARY;
 get_content_type(_) -> 
   "application/octet-stream".
 
@@ -230,6 +235,41 @@ encode_body(any, Body) ->
   cast:to_binary(Body);
 encode_body(qs, Body) -> 
   cow_qs:qs(maps:to_list(Body));
+encode_body(multipart, List) when is_list(List) ->
+  Marker = <<"--", (?BOUNDARY)>>,
+  BodyList = lists:foldl(fun 
+      ({file, Field, Filename, Content}, A) ->
+        {ok, FileType, Mime} = get_mime_from_extension(filename:extension(Filename)),
+        FieldName = case is_binary(Field) of
+          true -> Field;
+          false -> FileType
+        end,
+        A ++ [<<"Content-Disposition: form-data; name=\"", FieldName/binary, "\"; filename=\"", Filename/binary,
+          "\r\nContent-Type: ", Mime/binary, 
+          "\r\nContent-Size: ", (cast:to_binary(byte_size(Content)))/binary, 
+          "\r\n\r\n",
+          Content/binary>>];
+      ({param, FieldName, Value}, A) ->
+        A ++ [<<"Content-Disposition: form-data; name=\"", FieldName/binary, "\"", 
+          "\r\n\r\n",
+          (cast:to_binary(Value))/binary>>];
+      ({json, FieldName, Filename, JSON}, A) ->
+        Content = case is_binary(JSON) of
+            true -> JSON;
+            false -> tools:to_json(JSON)
+          end,
+        A ++ [<<"Content-Disposition: form-data; name=\"", FieldName/binary, "\"; filename=\"", Filename/binary,
+          "\r\nContent-Type: application/json",
+          "\r\nContent-Size: ",
+          (cast:to_binary(byte_size(Content)))/binary, 
+          "\r\n\r\n",
+          Content/binary>>];
+      (Any, A) ->
+        ?LOG_WARNING("Skip field ~p", [Any]),
+        A
+    end, [], List),
+  Body = tools:concat(BodyList, <<"\r\n", Marker/binary, "\r\n">>),
+  <<Marker/binary, "\r\n", Body/binary, "\r\n", Marker/binary, "--">>;
 encode_body(_, Body) when is_binary(Body) ->
   Body;
 encode_body(_, Body) ->
@@ -283,3 +323,15 @@ parse_body("application/x-www-form-urlencoded", Body) ->
   maps:from_list(cow_qs:parse_qs(Body));
 parse_body(_, Body) -> 
   Body.
+
+get_mime_from_extension(Extension) ->
+  case Extension of
+    <<".png">> -> {ok, <<"photo">>, <<"image/png">>};
+    <<".jpg">> -> {ok, <<"photo">>, <<"image/jpeg">>};
+    <<".jpeg">> -> {ok, <<"photo">>, <<"image/jpeg">>};
+    <<".mp4">> -> {ok, <<"video">>, <<"video/mp4">>};
+    <<".mpg">> -> {ok, <<"video">>, <<"video/mpeg">>};
+    <<".mp3">> -> {ok, <<"audio">>, <<"audio/mpeg">>};
+    <<".m4a">> -> {ok, <<"audio">>, <<"audio/mp4">>};
+    _ -> {error, undefined, <<"">>}
+  end.

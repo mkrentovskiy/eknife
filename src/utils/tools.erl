@@ -2,6 +2,9 @@
 -export([
           stacktrace/1,
 
+          random_string/2,
+          random_str/3,
+
           parse_ip/2,
 
           from_json/1,
@@ -49,6 +52,18 @@ stacktrace(Trace) ->
         <<A/binary, S/binary>>
       end, <<>>, Trace).
 
+% random string
+
+-define(RANDOM_STR_ABC, "qwertyuiopasdfghjklzxcvbnm1234567890QWERTYUIOPASDFGHJKLZXCVBNM").
+
+random_string(Prefix, Size) ->
+    cast:to_binary(random_str(cast:to_list(Prefix), Size, ?RANDOM_STR_ABC)).
+
+random_str(Prefix, 0, _) ->
+  Prefix;
+random_str(Prefix, Size, ABC) ->
+  C = lists:nth(rand:uniform(length(ABC)), ABC),
+  random_str(Prefix ++ [C], Size - 1, ABC).
 
 % network
 
