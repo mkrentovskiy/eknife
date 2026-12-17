@@ -244,7 +244,7 @@ encode_body(multipart, List) when is_list(List) ->
           true -> Field;
           false -> FileType
         end,
-        A ++ [<<"Content-Disposition: form-data; name=\"", FieldName/binary, "\"; filename=\"", Filename/binary,
+        A ++ [<<"Content-Disposition: form-data; name=\"", FieldName/binary, "\"; filename=\"", Filename/binary, "\"",
           "\r\nContent-Type: ", Mime/binary, 
           "\r\nContent-Size: ", (cast:to_binary(byte_size(Content)))/binary, 
           "\r\n\r\n",
@@ -258,7 +258,7 @@ encode_body(multipart, List) when is_list(List) ->
             true -> JSON;
             false -> tools:to_json(JSON)
           end,
-        A ++ [<<"Content-Disposition: form-data; name=\"", FieldName/binary, "\"; filename=\"", Filename/binary,
+        A ++ [<<"Content-Disposition: form-data; name=\"", FieldName/binary, "\"; filename=\"", Filename/binary, "\"",
           "\r\nContent-Type: application/json",
           "\r\nContent-Size: ",
           (cast:to_binary(byte_size(Content)))/binary, 
