@@ -220,15 +220,22 @@ get_accept_type(json) -> "application/json, ";
 get_accept_type({asis, _Out, In}) -> In ++ ", ";
 get_accept_type(_) -> "".
 
--define(BOUNDARY, "----xxxxxxxxXXXXXXXX").
+-define(BOUNDARY, "xxxxxxxxXXXXXXXX").
 
-get_content_type( video ) -> "video/mp4" ; get_content_type( multipart ) -> "multipart/form-data; boundary=" ?BOUNDARY ; get_content_type( { multipart , _ } ) -> "multipart/form-data; boundary=" ?BOUNDARY ; get_content_type( { multipart , _ , _ } ) -> "multipart/form-data; boundary=" ?BOUNDARY ; get_content_type( html ) -> "text/html" ; get_content_type( qs ) -> "application/x-www-form-urlencoded" ; get_content_type( json ) -> "application/json" ; get_content_type( { asis , Out , _In } ) -> Out ; get_content_type( _ ) -> "text/plain" .
+get_content_type( video ) -> "video/mp4"; 
+get_content_type( multipart ) -> "multipart/form-data; boundary=" ++ ?BOUNDARY; 
+get_content_type( { multipart , _ } ) -> "multipart/form-data; boundary=" ++ ?BOUNDARY; 
+get_content_type( { multipart , _ , _ } ) -> "multipart/form-data; boundary=" ++ ?BOUNDARY ; 
+get_content_type( html ) -> "text/html"; 
+get_content_type( qs ) -> "application/x-www-form-urlencoded"; 
+get_content_type( json ) -> "application/json"; 
+get_content_type( { asis , Out , _In } ) -> Out; 
+get_content_type( _ ) -> "text/plain".
 
 
 encode_body(qs, Body) -> cow_qs:qs(maps:to_list(Body));
 encode_body(html, Body) -> Body;
 encode_body(multipart, List) when is_list(List) ->
-    Marker = <<"--", (?BOUNDARY)>>,
     BodyList = lists:foldl(fun ({file,
                                  Field,
                                  Filename,
@@ -242,7 +249,7 @@ encode_body(multipart, List) when is_list(List) ->
                                                end,
                                    A ++
                                        [<<"Content-Disposition: form-data; name=\"",
-                                          FieldName/binary, "\"; filename=\"", Filename/binary,
+                                          FieldName/binary, "\"; filename=\"", Filename/binary, "\"",
                                           "\r\nContent-Type: ", Mime/binary, "\r\nContent-Size: ",
                                           (cast:to_binary(byte_size(Content)))/binary, "\r\n\r\n",
                                           Content/binary>>];
@@ -258,7 +265,7 @@ encode_body(multipart, List) when is_list(List) ->
                                              end,
                                    A ++
                                        [<<"Content-Disposition: form-data; name=\"",
-                                          FieldName/binary, "\"; filename=\"", Filename/binary,
+                                          FieldName/binary, "\"; filename=\"", Filename/binary, "\"",
                                           "\r\nContent-Type: application/json",
                                           "\r\nContent-Size: ",
                                           (cast:to_binary(byte_size(Content)))/binary, "\r\n\r\n",
@@ -269,10 +276,8 @@ encode_body(multipart, List) when is_list(List) ->
                            end,
                            [],
                            List),
-    Body = utils:concat(BodyList,
-                        <<"\r\n", Marker/binary, "\r\n">>),
-    <<Marker/binary, "\r\n", Body/binary, "\r\n",
-      Marker/binary, "--">>;
+    Body = utils:concat(BodyList, <<"\r\n--", ?BOUNDARY, "\r\n">>),
+    <<"--", ?BOUNDARY, "\r\n", Body/binary, "\r\n--", ?BOUNDARY, "--">>;
 encode_body({multipart, Filename}, Body) ->
     encode_body(multipart,
                 [{file, undefined, Filename, Body}]);
